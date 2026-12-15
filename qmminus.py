@@ -29,11 +29,14 @@ def load_id_from_env(envVariableName):
 DATA_FILE = "data.json"
 ADMIN_ROLE_ID = load_id_from_env("ADMIN_ROLE_ID")
 MOD_ROLE_ID = load_id_from_env("MOD_ROLE_ID")
-SERVER_ID = os.getenv("SERVER_ID")
+SERVER_ID = load_id_from_env("SERVER_ID")
+
+IGNORED_CHANNEL_IDS = [load_id_from_env("IGNORED_CHANNEL_ID1")]
 
 
 # rcon stuff goes here
 RCON_ENABLED = False
+
 
 
 
@@ -106,11 +109,101 @@ def is_staff(discordMember):
     return False
 
 #================================
+# bot startup
+#================================
+
+#below block creates bot and sets perms, initializes data asw.
+requiredIntents = discord.Intents.default()
+requiredIntents.members = True
+requiredIntents.message_content = True
+bot = commands.Bot(command_prefix= "/", intents = requiredIntents)
+serverRecords = load_data()
+
+#bot starts, confirms it.
+@bot.event
+async def on_ready():
+    if SERVER_ID == 0:
+        print("server ID missing")
+    else:
+        #Sends / commands to server.
+        targetServer = discord.Object(id = SERVER_ID)
+        bot.tree.copy_global_to(guild=targetServer)
+        await bot.tree.sync(guild=targetServer)
+
+    print("QMMinus online. RCON Enabled = " + str(RCON_ENABLED))
+
+#================================
 # message counting 
 #================================
 
+#helper to get score from array 
+def get_score_from_pair(userScorePair):
+    return userScorePair[1]
+
+@bot.event
+async def on_message(message):
+    #checks if sent by bot (does not count towards leaderbaord)
+    if message.author.bot == True:
+        return
+
+    #cant tally score if sent in dms
+    if message.guild == None:
+        return
+
+    #shortcut for for loop
+    if message.channel.id in IGNORED_CHANNEL_IDS:
+        return
+
+    #converts the author id into text string as json doesnt support int 
+    authorIdText = str(message.author.id)
+
+    #appends score and if first message creates new record
+    if authorIdText in serverRecords["chat_scores"]:
+        serverRecords["chat_scores"][authorIdText] += 1
+    else:
+        serverRecords["chat_scores"][authorIdText] = 1
+
+    save_data(serverRecords)
 
 
+# discord / command to display top 10 most active users.
+@bot.tree.command(name = "leaderboard", description= "See the top 10 most active members in the discord.")
+async def leaderboard(interaction: discord.Interaction):
+
+    if interaction.guild == None:
+        await interaction.response.send_message("Run this command in the server.")
+        return
+
+    #sorting the json in descending order.
+    allScorePairs = list(serverRecords["chat_scores"].items())
+    sortedScorePairs = sorted(allScorePairs, key=get_score_from_pair, reverse=True)
+
+    #loops up to 10 or no of users avaliable if less than 10
+    totalTrackedUsers = len(sortedScorePairs)
+    entriesToShow = 10
+    if totalTrackedUsers < 10:
+        entriesToShow = totalTrackedUsers
+
+    leaderboardEmbed = discord.Embed(title = "EECS SMP Discord chat leaderboard:")
+
+    for i in range(entriesToShow):
+        userId = sortedScorePairs[i][0]
+        messageCount = sortedScorePairs[i][1]
+        rankNumber = i+1
+
+        #checks incase they left the server, has fallback in placce
+        memberName = "Former Member"
+        if userId.isdigit() == True:
+            discordMember = interaction.guild.get_member(int(userId))
+            #checks if banned or something 
+            if discordMember != None:
+                memberName = discordMember.display_name
+
+        fieldTitle = ("#" + str(rankNumber) + " - " + memberName)
+        fieldValue = str(messageCount) + " messages."
+        leaderboardEmbed.add_field(name = fieldTitle, value = fieldValue, inline= False)
+
+    await interaction.response.send_message(embed=leaderboardEmbed)
 
 
 #================================
@@ -136,29 +229,7 @@ def is_staff(discordMember):
 # making tickets 
 #================================
 
-#================================
-# bot startup
-#================================
 
-#below block creates bot and sets perms, initializes data asw.
-requiredIntents = discord.Intents.default()
-requiredIntents.members = True
-requiredIntents.message_content = True
-bot = commands.Bot(command_prefix= "/", intents = requiredIntents)
-serverRecords = load_data()
-
-#bot starts, confirms it.
-@bot.event
-async def on_ready():
-    if SERVER_ID == 0:
-        print("server ID missing")
-    else:
-        #Sends / commands to server.
-        targetServer = discord.Object(id = SERVER_ID)
-        bot.tree.copy_global_to(guild=targetServer)
-        await bot.tree.sync(guild=targetServer)
-
-    print("QMMinus online. RCON Enabled = " + str(RCON_ENABLED))
 
 #================================
 # TEMPORARY CODE FOR TESTING
